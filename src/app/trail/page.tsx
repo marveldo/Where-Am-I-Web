@@ -12,6 +12,7 @@ import { gpxFile } from '@/lib/gpx';
 import { addPin, fitTo, ll, markEl, setLine } from '@/lib/map';
 import { CHANGED, deleteEverywhere, linkFor, markChanged, stopSharing, syncTrail } from '@/lib/sync';
 import type { Trail } from '@/lib/types';
+import { askCompass } from '@/lib/compass';
 import { unlockVoice } from '@/lib/voice';
 
 function download(file: File) {
@@ -180,8 +181,8 @@ function Detail({ id }: { id: string }) {
             {photos > 0 && <span><svg><use href="#i-camera" /></svg>{photos} {photos === 1 ? 'photo' : 'photos'}</span>}
           </div>
           <div className="cta">
-            <button className="primary" onClick={() => { unlockVoice(); router.push(`/follow?id=${trail.id}`); }}><svg><use href="#i-right" /></svg>Start trail</button>
-            <button className="ibtn" aria-label="Follow it back to the start" onClick={() => { unlockVoice(); router.push(`/follow?id=${trail.id}&back=1`); }}><svg><use href="#i-swap" /></svg></button>
+            <button className="primary" onClick={() => { unlockVoice(); void askCompass(); router.push(`/follow?id=${trail.id}`); }}><svg><use href="#i-right" /></svg>Start trail</button>
+            <button className="ibtn" aria-label="Follow it back to the start" onClick={() => { unlockVoice(); void askCompass(); router.push(`/follow?id=${trail.id}&back=1`); }}><svg><use href="#i-swap" /></svg></button>
             <button className="ibtn" aria-label="See all steps" onClick={() => { setOpen(true); setTimeout(() => document.getElementById('steps')?.scrollIntoView({ behavior: 'smooth' }), 320); }}><svg><use href="#i-list" /></svg></button>
           </div>
           <SyncPanel trail={trail} onShare={share} />

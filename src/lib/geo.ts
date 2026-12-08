@@ -289,18 +289,21 @@ export function makeRoute(points: LatLng[]) {
   const total = cum[cum.length - 1];
   function project(p: LatLng, near?: number | null) {
     const q = P(p);
-    let best = { d: Infinity, along: 0 };
+    let best = { d: Infinity, along: 0 }, bestScore = Infinity;
     const scan = (lo: number, hi: number) => {
       for (let i = 0; i < xy.length - 1; i++) {
         if (cum[i + 1] < lo || cum[i] > hi) continue;
         const a = xy[i], b = xy[i + 1], dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy;
         let t = L ? ((q.x - a.x) * dx + (q.y - a.y) * dy) / L : 0;
         t = Math.max(0, Math.min(1, t));
-        const d = Math.hypot(q.x - (a.x + t * dx), q.y - (a.y + t * dy));
-        if (d < best.d) best = { d, along: cum[i] + t * (cum[i + 1] - cum[i]) };
+        const d = Math.hypot(q.x - (a.x + t * dx), q.y - (a.y + t * dy)), along = cum[i] + t * (cum[i + 1] - cum[i]);
+        // where the trail runs both ways along one street, two stretches are equally close: keep to
+        // the one you're on (a metre per 40 m along the trail, so it only decides near-ties)
+        const score = d + (near != null ? Math.abs(along - near) / 40 : 0);
+        if (score < bestScore) { bestScore = score; best = { d, along }; }
       }
     };
-    if (near != null) { scan(near - 60, near + 400); if (best.d < 40) return best; best = { d: Infinity, along: 0 }; }
+    if (near != null) { scan(near - 60, near + 400); if (best.d < 40) return best; best = { d: Infinity, along: 0 }; bestScore = Infinity; near = null; }
     scan(-1, Infinity);
     return best;
   }
@@ -313,7 +316,50 @@ export function makeRoute(points: LatLng[]) {
     const t = (along - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1), a = points[i - 1], b = points[i];
     return [{ lat: a.lat + t * (b.lat - a.lat), lng: a.lng + t * (b.lng - a.lng) }, ...points.slice(i)];
   }
-  return { total, project, rest };
+  // the point `along` metres in
+  const pointAt = (along: number): LatLng => rest(Math.max(0, Math.min(total, along)))[0];
+  // which way the trail goes at `along` (degrees from north), over about 20 m so a wobble doesn't count
+  function dirAt(along: number): number | null {
+    const a = pointAt(along - 10), b = pointAt(along + 10);
+    return dist(a, b) < 2 ? null : bearing(a, b);
+  }
+  // Each separate stretch of the trail within `maxD` of p, nearest point of each, in trail order.
+  // A trail that goes up a street and comes back down it passes you twice: two entries, going
+  // opposite ways.
+  function passes(p: LatLng, maxD: number): { d: number; along: number }[] {
+    const q = P(p), hits: { d: number; along: number; dir: number }[] = [];
+    for (let i = 0; i < xy.length - 1; i++) {
+      const a = xy[i], b = xy[i + 1], dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy;
+      if (!L) continue;
+      const t = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / L));
+      const d = Math.hypot(q.x - (a.x + t * dx), q.y - (a.y + t * dy));
+      if (d <= maxD) hits.push({ d, along: cum[i] + t * (cum[i + 1] - cum[i]), dir: deg(Math.atan2(dx, dy)) });
+    }
+    hits.sort((x, y) => x.along - y.along);
+    const out: { d: number; along: number }[] = [];
+    let group: { d: number; along: number } | null = null, last: { along: number; dir: number } | null = null;
+    for (const h of hits) {
+      // the same stretch carries on while the hits follow each other along the trail, the same way
+      // (a U-turn at the top of the street starts a new stretch even though it's right next to it)
+      const turned = last != null && Math.abs(turnAngle(last.dir, h.dir)) > 120;
+      if (!group || !last || h.along - last.along > Math.max(3 * maxD, 60) || turned) { group = { d: h.d, along: h.along }; out.push(group); }
+      else if (h.d < group.d) { group.d = h.d; group.along = h.along; }
+      last = h;
+    }
+    return out;
+  }
+  return { total, project, rest, dirAt, passes };
+}
+
+// How far `to` is clockwise from `from`, -180..180: positive means it's to your right.
+export const turnAngle = (from: number, to: number) => ((((to - from) % 360) + 540) % 360) - 180;
+
+// What to say to face the way the trail goes, from the way you're facing.
+export function faceTheTrail(facing: number, trailDir: number): 'Go straight' | 'Turn right' | 'Turn left' | 'Turn around' {
+  const a = turnAngle(facing, trailDir);
+  if (Math.abs(a) < 30) return 'Go straight';
+  if (Math.abs(a) > 150) return 'Turn around';
+  return a > 0 ? 'Turn right' : 'Turn left';
 }
 
 export type Step = Mark & { along: number; reverseNote?: boolean };

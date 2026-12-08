@@ -144,7 +144,8 @@ const lineWidth = (w: number) => ['interpolate', ['exponential', 1.5], ['zoom'],
 export function setLine(map: GLMap, name: string, coords: LngLat[], o: { width?: number; color?: string; dash?: boolean; opacity?: number; halo?: boolean } = {}) {
   const id = OURS + name, dark = isDark(), P = PALETTE[dark ? 'dark' : 'light'];
   // fewer than 2 points isn't a line yet: draw nothing
-  const data: GeoJSON.Feature | GeoJSON.FeatureCollection = coords.length >= 2
+  // The type comes from MapLibre: the GeoJSON namespace isn't visible under pnpm's strict installs.
+  const data: Parameters<ML.GeoJSONSource['setData']>[0] = coords.length >= 2
     ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } }
     : { type: 'FeatureCollection', features: [] };
   const src = map.getSource(id) as ML.GeoJSONSource | undefined;
